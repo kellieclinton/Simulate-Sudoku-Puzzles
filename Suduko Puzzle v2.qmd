@@ -1,0 +1,1399 @@
+---
+title: "A Simulation-Based Comparison of Sudoku Solving Algorithms"
+format:
+  pdf:
+    include-in-header:
+      text: |
+        \usepackage{float}
+        \floatplacement{table}{H}
+        \floatplacement{figure}{H}
+editor: visual
+author: Kellie Clinton
+bibliography: references.bib
+---
+
+# Introduction
+
+Sudoku is a logic-based number-placement puzzle played on a 9 × 9 grid divided into nine 3 × 3 boxes. The objective is to fill every empty cell with a digit from 1 to 9 so that each digit appears exactly once in every row, column, and 3 × 3 box. This is very similar to a Latin square [@delahaye2006]. An n × n Latin square uses n symbols so each symbol appears once in every row and once in every column. Completed Sudoku grids follow this same rule using digits 1 through 9.
+
+Generalized Sudoku, in which the grid size can increase beyond the standard 9 × 9 format, is an example of an NP-complete problem. These problems have solutions that can be verified efficiently, but finding a solution may require much more computational effort. The P versus NP problem asks whether problems whose solutions can be verified efficiently can also be solved efficiently [@murtagh2025]. This means that a proposed solution can be verified in polynomial time by checking whether each row, column, and subgrid satisfies the Sudoku constraints, but finding a solution is computationally more challenging. Not every Sudoku puzzle is necessarily hard.
+
+This computational complexity provides motivation for comparing different Sudoku-solving algorithms. Standard Backtracking explores possible number placements and reverses decisions when it reaches an invalid state. The Minimum Remaining Values (MRV) heuristic attempts to reduce unnecessary searching by selecting the empty cell with the fewest valid candidates. Simulated Annealing takes a different approach by using probabilistic search to explore possible solutions. Comparing these methods provides an opportunity to examine how different search strategies affect computational effort and solution performance as puzzle complexity increases.
+
+The main research question is: How do Standard Backtracking, Minimum Remaining Values, and Simulated Annealing compare in computational efficiency and solution success as the number of empty cells increases in generated Sudoku puzzles?
+
+# Methods
+
+### Standard Backtracking
+
+The generate_full_board() function creates a completed Sudoku board, which is then used by simulate_sudoku() to generate puzzles by removing numbers according to the selected difficulty level.
+
+The Standard Backtracking algorithm selects the first empty cell in the Sudoku grid and tests possible values from 1 to 9. The is_valid() function checks whether a candidate value already appears in the cell's row, column, or 3 × 3 box. If the placement satisfies all Sudoku constraints, the value is temporarily placed in the cell, and the algorithm moves to the next empty cell.
+
+If the algorithm reaches a cell where no valid value can be placed, it backtracks. The solve_sudoku_tracked() function removes the previous placement, returns to an earlier cell, and tries another candidate. This process uses recursion, meaning the function repeatedly calls itself to continue filling the board until a solution is found or all possible choices have been exhausted. This approach uses systematic trial and error, exploring candidate values until it finds a valid solution or exhausts the available possibilities.
+
+A limitation of this approach is that an early choice may eventually lead to a contradiction much later in the puzzle. The algorithm may need to undo several previous placements and repeat exploring alternative combinations before finding a solution.
+
+### Minimum Remaining Values (MRV)
+
+The MRV heuristic improves the backtracking process by changing how the next empty cell is selected. Each empty cell is treated as a variable, and its possible values are the digits from 1 to 9 that do not violate the row, column, or 3 × 3 box constraints.
+
+The get_candidates() function checks the number of valid candidates available for each empty cell. The solve_sudoku_smart() function then selects the cell with the fewest remaining candidates. If a cell has zero valid candidates, the algorithm has reached a dead end and must backtrack. If a cell has only one candidate, that value is a forced move. If multiple candidates are available, the algorithm tries them one at a time until it finds a valid placement.
+
+This process repeats recursively until the puzzle is solved or all possible choices have been exhausted. The check_solution() function is also used to verify that the resulting board is complete and satisfies the Sudoku rules.
+
+By selecting the most constrained cell first, MRV attempts to identify contradictions earlier and reduce unnecessary searching. However, selecting the next cell requires additional candidate calculations and validity checks, which may increase the amount of work performed at each step.
+
+### Simulated Annealing
+
+When using Simulated Annealing for Sudoku, the create_initial_board() function assigns the empty cells; typically initialized randomly within each 3×3 box so that every 3×3 box starts out completely valid (containing the digits 1 through 9 with no duplicates) regardless of row/column conflicts across boxes.
+
+This is a different approach from backtracking. Rather than filling empty cells one at a time, it begins with a completed board and repeatedly modifies that board to reduce conflicts. The algorithm is inspired by the physical process of heating and slowly cooling metal to reach a stable structure.
+
+The get_eligible_boxes() function identifies each eligible box containing at least two originally empty positions.
+
+The make_neighbor() function creates a neighboring board by randomly swapping two originally empty positions within an eligible box. Restricting swaps to originally empty positions preserves the original clues and ensures that each 3 × 3 box remains valid.
+
+The sudoku_energy() function measures the number of conflicts in the rows and columns by counting missing distinct values. An energy value of zero indicates that every row and column contains the digits 1 through 9 exactly once. Since the algorithm preserves box validity, an energy value of zero represents a valid completed Sudoku solution.
+
+The solve_sudoku_annealing() function uses the energy calculation to determine whether a proposed neighboring board should be accepted. Moves that reduce energy are accepted, while moves that increase energy may also be accepted with a probability determined by the current temperature. This allows the algorithm to occasionally move toward a worse solution, helping it escape local minima.
+
+When a proposed neighbor board increases conflicts ($E_{\text{new}} > E_{\text{current}}$), it is accepted with probability:
+
+$$P = \exp\left(\frac{E_{\text{current}} - E_{\text{new}}}{T}\right)$$
+
+where $E_{\text{current}}$ is the current board energy (number of conflicts), $E_{\text{new}}$ is the candidate board energy, and $T$ is the current temperature.
+
+The initial temperature was set to 5, the cooling rate to 0.99, and the maximum number of iterations to 100,000. The cooling rate controls how quickly the temperature decreases, reducing the likelihood of accepting worse moves as the algorithm progresses. The algorithm stops when it finds a valid solution, reaches the maximum iteration limit, or the temperature falls below the stopping threshold.
+
+## Puzzle Generation and Simulation Design
+
+The simulation was designed to compare all three algorithms using the same set of generated Sudoku puzzles. A random seed (set.seed(42)) was used to support reproducibility.
+
+The experiment used six increasing difficulty levels, determined by the number of empty cells: 5, 10, 15, 20, 25, and 30.  For example, a puzzle with 30 empty cells is not automatically harder to solve than one with 20 because other factors can influence difficulty. The experiment evaluates how solver performance changes as the number of removed cells increases. For each difficulty level, 1,000 puzzles were generated using generate_full_board() and simulate_sudoku(), resulting in 6,000 total puzzles.
+
+Each generated puzzle was run through Standard Backtracking, MRV, and Simulated Annealing. This comparison ensures that differences in algorithm performance are comparable and evaluated using the same original puzzles rather than separate sets of puzzles.
+
+The run_solver() function was created to execute each algorithm, measure its runtime, and verify its resulting solution. Runtime and solution verification were measured separately. A solution was considered successful only if the resulting board was complete, satisfied all Sudoku constraints, and preserved the original puzzle clues.
+
+The experiment therefore produced 18,000 solver executions: 6,000 puzzles evaluated by each of the three algorithms. The resulting performance measurements were collected into a single data frame for further analysis and visualization.
+
+### Metrics
+
+To compare the Standard Backtracking and MRV algorithms, several computational effort measures were recorded during each simulation:
+
+- Candidate Attempts: Counts the total number of times a candidate value is tested in an empty cell.
+
+- Validity Checks: Counts the checks performed to determine whether a candidate placement violates the current row, column, or 3 × 3 box constraints.
+
+- Backtracks: Counts how often the solver reverses a previous candidate placement after reaching a dead end.
+
+- Recursive Calls: Counts the number of times the recursive solving function is called while attempting to complete the puzzle.
+
+Simulated Annealing uses different measures because it does not rely on backtracking:
+
+- Energy: Measures conflicts in the rows and columns by counting missing distinct values. An energy score of 0 means there are no row or column conflicts. Since the algorithm preserves valid 3 × 3 boxes, an energy score of 0 indicates a valid completed Sudoku solution.
+
+- Iterations: Measures the number of proposed swaps evaluated before finding a valid solution or reaching a stopping condition.
+
+- Accepted Moves: Counts the number of proposed swaps accepted by the algorithm, including moves that may temporarily increase energy.
+
+All three algorithms were additionally evaluated using:
+
+- Success Rate: Measures the percentage of puzzles successfully solved.
+
+- Runtime Average: Measures the computer system time required to execute the solver.
+
+- Runtime Standard Deviation: Measures the variability in execution time across the 1,000 simulations at each difficulty level.
+
+# Results
+
+Performance Summary
+
+The performance summary table shows the success rate, average runtime, and runtime standard deviation for each algorithm across the six difficulty levels. Standard Backtracking and MRV achieved a 100% success rate at every difficulty level. Simulated Annealing had a much lower success rate, although it generally increased as the number of empty cells increased, reaching the highest value of 56.7% completed at 30 empty cells.
+
+Standard Backtracking was generally more efficient with a faster average runtime than MRV, particularly at higher difficulty levels. Simulated Annealing took substantially longer than both algorithms. For example, at 30 empty cells, the average runtime per puzzle was approximately:
+
+- 0.04795 seconds for Annealing
+
+- 0.00344 seconds for MRV
+
+- 0.00180 seconds for Standard
+
+```{r}
+#| echo: false
+#| message: false
+#| warning: false
+#| tbl-pos: "H"
+library(gt)
+library(dplyr)
+load(file = "C:/Users/kcluv/OneDrive/Documents/Loyola/2026 Fall/STAT321/Homework/Project/Sudoku v2/performance_summary.RData")
+
+performance_table <- performance_summary %>%
+  gt() %>%
+  tab_header(
+    title = "Sudoku Solver Performance Summary",
+    subtitle = "Success rate and runtime across difficulty levels"
+  ) %>%
+  cols_label(
+    difficulty = "Empty Cells",
+    algorithm = "Algorithm",
+    success_rate = "Success Rate (%)",
+    avg_runtime = "Average Runtime (sec)",
+    sd_runtime = "Runtime SD (sec)"
+  ) %>%
+  fmt_number(
+    columns = success_rate,
+    decimals = 1
+  ) %>%
+  fmt_number(
+    columns = c(avg_runtime, sd_runtime),
+    decimals = 5
+  ) %>%
+  cols_align(
+    align = "center",
+    columns = everything()
+  )
+
+performance_table
+```
+
+Computational Effort Summary
+
+The computational effort summary tables show the average candidate attempts, validity checks, backtracks, and recursive calls for Standard Backtracking and MRV. Only Simulated Annealing had the computational efforts for iterations, accepted moves, and energy. Performance measures apply across all three algorithms and are reviewed separately.
+
+The average candidate attempts for Standard Backtracking and MRV were relatively close, although Standard Backtracking generally required more attempts at higher difficulty levels. The average number of validity checks for MRV was higher than for Standard Backtracking at every difficulty level (512.96 for MRV compared with 228.51 for Standard Backtracking at 30 empty cells).
+
+The average number of backtracks for MRV was significantly lower than for Standard Backtracking. Standard Backtracking's average backtracks increased with difficulty, reaching 8.70 at 30 empty cells. MRV remained at an average of zero backtracks at the same difficulty.
+
+An important difference between Standard Backtracking and MRV is how each algorithm distributes its computational effort. MRV performs more validity checks to identify the most constrained cell, but this additional work substantially reduces backtracking. Standard Backtracking performs fewer validity checks but requires more backtracking as the number of empty cells increases.
+
+```{r}
+#| echo: false
+#| tbl-pos: "H"
+load(file = "C:/Users/kcluv/OneDrive/Documents/Loyola/2026 Fall/STAT321/Homework/Project/Sudoku v2/effort_summary.RData")
+
+effort_backtracking_table <- effort_summary %>%
+  filter(algorithm != "Annealing") %>%
+  select(
+    difficulty,
+    algorithm,
+    avg_candidates,
+    avg_checks,
+    avg_backtracks,
+    avg_recursive_calls
+  ) %>%
+  gt() %>%
+  tab_header(
+    title = "Computational Effort: Standard vs. MRV",
+    subtitle = "Average computational effort across difficulty levels"
+  ) %>%
+  cols_label(
+    difficulty = "Empty Cells",
+    algorithm = "Algorithm",
+    avg_candidates = "Candidate Attempts",
+    avg_checks = "Validity Checks",
+    avg_backtracks = "Backtracks",
+    avg_recursive_calls = "Recursive Calls"
+  ) %>%
+  fmt_number(
+    columns = where(is.numeric),
+    decimals = 2
+  ) %>%
+  cols_align(
+    align = "center",
+    columns = everything()
+  )
+
+effort_backtracking_table
+```
+
+```{r}
+#| echo: false
+#| tbl-pos: "H"
+effort_annealing_table <- effort_summary %>%
+  filter(algorithm == "Annealing") %>%
+  select(
+    difficulty,
+    avg_iterations,
+    avg_accepted_moves,
+    avg_best_energy
+  ) %>%
+  gt() %>%
+  tab_header(
+    title = "Computational Effort: Simulated Annealing",
+    subtitle = "Average iterations, accepted moves, and energy"
+  ) %>%
+  cols_label(
+    difficulty = "Empty Cells",
+    avg_iterations = "Average Iterations",
+    avg_accepted_moves = "Accepted Moves",
+    avg_best_energy = "Average Best Energy"
+  ) %>%
+  fmt_number(
+    columns = where(is.numeric),
+    decimals = 2
+  ) %>%
+  cols_align(
+    align = "center",
+    columns = everything()
+  )
+
+effort_annealing_table
+```
+
+How does the success rate compare across difficulty levels?
+
+The "Sudoku Solver Success Rate by Difficulty" plot shows that Standard Backtracking and MRV overlap at a 100% success rate across all six difficulty levels. Both algorithms successfully solved every generated puzzle.
+
+Simulated Annealing had a substantially lower success rate. At 5 empty cells, its success rate was 5.7%, decreasing slightly to 5.6% at 10 empty cells. After 10 empty cells, the success rate increased as more cells were removed, reaching 56.7% at 30 empty cells.
+
+These results indicate that Standard Backtracking and MRV were more reliable than Simulated Annealing for the generated puzzles. Simulated Annealing performed better as the number of empty cells increased, although it did not reach the same level of reliability.
+
+```{r}
+#| echo: false
+
+library(ggplot2)
+load(file = "C:/Users/kcluv/OneDrive/Documents/Loyola/2026 Fall/STAT321/Homework/Project/Sudoku v2/performance_summary.RData")
+# Success Rate by Difficulty
+ggplot(performance_summary,
+       aes(x = difficulty,
+           y = success_rate,
+           color = algorithm,
+           group = algorithm)) +
+  
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  
+  scale_y_continuous(
+    limits = c(0, 100),
+    breaks = seq(0, 100, 20)
+  ) +
+  
+  labs(
+    title = "Sudoku Solver Success Rate by Difficulty",
+    x = "Number of Empty Cells",
+    y = "Success Rate (%)",
+    color = "Algorithm"
+  ) +
+  
+  theme_minimal(base_size = 12)
+
+```
+
+How long does each algorithm take to solve a puzzle?
+
+The "Average Runtime by Sudoku Difficulty" plot shows that Standard Backtracking and MRV have substantially shorter runtimes than Simulated Annealing. Standard and MRV runtimes generally increase as more cells are removed.
+
+Simulated Annealing's average runtime is dramatically higher than either Standard or MRV. Within Simulated Annealing, the runtime decreases slightly at higher difficulty levels. One possible explanation is that the algorithm sometimes finds a valid solution earlier and stops before reaching its maximum iteration limit. The average number of iterations also decreases at higher difficulty levels.
+
+A logarithmic scale was used to measure runtimes because the runtimes differ by orders of magnitude, making it easier to compare all three algorithms on the same graph.
+
+```{r}
+#| echo: false
+load(file = "C:/Users/kcluv/OneDrive/Documents/Loyola/2026 Fall/STAT321/Homework/Project/Sudoku v2/performance_summary.RData")
+
+# Average Runtime by Difficulty
+ggplot(performance_summary,
+       aes(x = difficulty,
+           y = avg_runtime,
+           color = algorithm,
+           group = algorithm)) +
+  
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  
+  scale_y_log10() +
+  
+  labs(
+    title = "Average Runtime by Sudoku Difficulty",
+    x = "Number of Empty Cells",
+    y = "Average Runtime (Seconds, Log Scale)",
+    color = "Algorithm"
+  ) +
+  
+  theme_minimal(base_size = 12)
+```
+
+How do validity checks and backtracking compare between Standard Backtracking and MRV?
+
+The average validity checks increase for both algorithms as the number of empty cells increases. MRV performs more validity checks than Standard Backtracking because it evaluates the available candidates for empty cells before selecting the next cell.
+
+However, MRV significantly reduces the number of backtracks. Standard Backtracking's average backtracks increase as the number of empty cells increases, reaching approximately 8.7 at 30 empty cells. In comparison, MRV averages almost zero backtracks across all difficulty levels, with only 0 at 30 empty cells.
+
+This demonstrates how MRV uses additional candidate calculations to identify more constrained cells and reduce unnecessary searching. MRV performs additional candidate calculations to identify the most constrained cells, reducing the amount of backtracking required. However, this additional work does not translate into a shorter runtime in this experiment.
+
+```{r}
+#| echo: false
+#| message: false
+#| warning: false
+load(file = "C:/Users/kcluv/OneDrive/Documents/Loyola/2026 Fall/STAT321/Homework/Project/Sudoku v2/effort_summary.RData")
+
+# How do validity checks and backtracking compare between Standard Backtracking and MRV?
+
+
+# Average Validity Checks
+ggplot(effort_summary,
+       aes(x = difficulty,
+           y = avg_checks,
+           color = algorithm,
+           group = algorithm)) +
+  
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  
+  labs(
+    title = "Average Validity Checks by Difficulty",
+    x = "Number of Empty Cells",
+    y = "Average Validity Checks",
+    color = "Algorithm"
+  ) +
+  
+  theme_minimal(base_size = 12)
+
+# Average Backtracks
+
+
+ggplot(effort_summary,
+       aes(x = difficulty,
+           y = avg_backtracks,
+           color = algorithm,
+           group = algorithm)) +
+  
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  
+  labs(
+    title = "Average Backtracks by Difficulty",
+    x = "Number of Empty Cells",
+    y = "Average Backtracks",
+    color = "Algorithm"
+  ) +
+  
+  theme_minimal(base_size = 12)
+```
+
+How do Simulated Annealing's average iteration attempt and energy change across difficulty levels?
+
+The average number of iterations is initially high for minimal empty cells, reaching approximately 803 iterations at 10 empty cells. After that, the average number of iterations decreases as the number of empty cells increases, reaching approximately 614.161 iterations at 30 empty cells.
+
+The average best energy also decreases as the number of empty cells increase. At 5 empty cells, the average best energy is approximately 4.56, compared to 1.105 at 30 empty cells. Lower energy indicates fewer row and column conflicts.
+
+Although the average best energy decreases with increasing empty cells, it does not reach zero. This indicates that not every simulation found a valid solution. At 30 empty cells, 56.7% of the puzzles were successfully solved, while the remaining simulations ended with at least one conflict. Simulated Annealing works best with lots of empty cells; but even at its best, Simulation does not solve a high proportion of puzzles.
+
+```{r}
+#| echo: false
+load(file = "C:/Users/kcluv/OneDrive/Documents/Loyola/2026 Fall/STAT321/Homework/Project/Sudoku v2/annealing_summary.RData")
+
+#Average Iterations
+
+
+ggplot(annealing_summary,
+       aes(x = difficulty, y = avg_iterations,
+           group = 1)) +
+  
+  geom_line(color = "steelblue", linewidth = 1) +
+  geom_point(color = "steelblue", size = 3) +
+  
+  labs(
+    title = "Simulated Annealing: Average Iterations",
+    x = "Number of Empty Cells",
+    y = "Average Iterations"
+  ) +
+  
+  theme_minimal(base_size = 12)
+
+# Average Best Energy
+
+
+ggplot(annealing_summary,
+       aes(x = difficulty, y = avg_best_energy,
+           group = 1)) +
+  
+  geom_line(color = "firebrick", linewidth = 1) +
+  geom_point(color = "firebrick", size = 3) +
+  
+  labs(
+    title = "Simulated Annealing: Average Best Energy",
+    x = "Number of Empty Cells",
+    y = "Average Best Energy"
+  ) +
+  
+  theme_minimal(base_size = 12)
+
+```
+
+# Conclusion
+
+This project compared Standard Backtracking, Minimum Remaining Values, and Simulated Annealing algorithms solving Sudoku puzzles. Computational efficiency and solution success were compared for all 3 algorithms with six increasing levels of empty cells. Other attributes were also compared so that efficiency patterns were identified within and across algorithms.
+
+Standard Backtracking and MRV both achieved a 100% success rate across all difficulty levels. Standard Backtracking had the shortest average runtime, while MRV required more validity checks but significantly reduced backtracking. This suggests that MRV's approach of selecting the most constrained cell can reduce unnecessary searching, although the additional candidate calculations do not necessarily result in a shorter runtime.
+
+Simulated Annealing had a much lower success rate than the other two algorithms. Its success rate increased as the number of empty cells increased, reaching a high of 56.7% at the maximum of 30 empty cells. Simulated Annealing also required considerably more computational time overall. These results suggest that Simulated Annealing was less reliable for puzzle-generation and search problems like Sudoku.
+
+Future work could explore additional ways to improve computational efficiency. During development, one of the main challenges was reducing the runtime required to perform 1,000 simulations at each difficulty level. One possible improvement would be integrating C++ with R to investigate the impact of lower-level implementations like changing the for loops in backtracking to reduce computation time. Another direction would be to experiment with additional numbers of empty cells and different Simulated Annealing parameters to better understand how the starting temperature, cooling rate, and stopping conditions affect solution success.
+
+There are several limitations to consider when interpreting the results of this experiment. First, the Sudoku puzzles were generated by removing cells from completed boards. However, the uniqueness of each generated puzzle was not checked, so some puzzles may have had multiple valid solutions. Second, the number of empty cells was used as a measure of puzzle difficulty, but it is a measure of effort. A puzzle with fewer empty cells could potentially be more challenging than one with more empty cells. Increasing the six levels may also impact result completeness. Additionally, Simulated Annealing is a stochastic algorithm that uses random starting values and random moves. Therefore, its results may vary across different simulation runs, even when the same original puzzle is used.
+
+Additionally, the Simulated Annealing algorithm restricts swaps to 3 × 3 boxes containing at least two originally empty cells. Consequently, puzzles with no eligible boxes may limit the algorithm's ability to modify its initial board and find a solution.
+
+Overall, Standard Backtracking was the fastest algorithm in this experiment, while MRV provided the same 100% solution success rate with substantially fewer backtracks. Simulated Annealing demonstrated a different search strategy but was less reliable and required more computational time. For solving the generated Sudoku puzzles, I would recommend Standard Backtracking when runtime is the primary consideration, since it achieved a 100% success rate with the shortest average runtime. MRV is also an effective approach because it substantially reduces backtracking, although its additional candidate calculations resulted in longer runtimes in this experiment.
+
+# Appendix
+
+```{r eval=FALSE}
+library(dplyr)
+library(ggplot2)
+library(tidyr)
+library(gt)
+
+set.seed(42)
+```
+
+```{r eval=FALSE}
+# Blank Matrix
+is_valid <- function(grid, row, col, num) {
+  if (num %in% grid[row, ] || num %in% grid[, col]) {
+    return(FALSE)
+  }
+  
+  # 3x3 subgrid
+  start_row <- ((row - 1) %/% 3) * 3 + 1
+  start_col <- ((col - 1) %/% 3) * 3 + 1
+  subgrid <- grid[start_row:(start_row + 2), start_col:(start_col + 2)]
+  
+  if (num %in% subgrid) {
+    return(FALSE)
+  }
+  return(TRUE)
+}
+
+difficulty_levels <- list(
+  "05" = 5,
+  "10" = 10,
+  "15" = 15,
+  "20" = 20,
+  "25" = 25,
+  "30" = 30
+)
+
+# Generate a completed Sudoku board
+generate_full_board <- function() {
+  board <- matrix(0, nrow = 9, ncol = 9)
+  for (r in 1:9) {
+    for (c in 1:9) {
+      board[r, c] <- ((r - 1) * 3 +
+                        floor((r - 1) / 3) +
+                        (c - 1)) %% 9 + 1
+    }
+  }
+  
+  row_order <- unlist(
+    lapply(sample(0:2), function(b) {
+      b * 3 + sample(1:3)
+    })
+  )
+  
+  col_order <- unlist(
+    lapply(sample(0:2), function(b) {
+      b * 3 + sample(1:3)
+    })
+  )
+  
+  digits <- sample(1:9)
+  board <- board[row_order, col_order]
+  board <- matrix(digits[board], nrow = 9)
+  return(board)
+}
+
+
+# Generate puzzle by removing numbers
+simulate_sudoku <- function(holes = 45) {
+  full_board <- generate_full_board()
+  puzzle <- full_board
+  remove_indices <- sample(1:81, size = holes)
+  puzzle[remove_indices] <- 0
+  return(list(
+    puzzle = puzzle,
+    solution = full_board
+  ))
+}
+
+# --- Run Simulation ---
+sim <- simulate_sudoku(holes = 10)
+print("Generated Puzzle:")
+print(sim$puzzle)
+```
+
+```{r eval=FALSE}
+# Initialize tracking counters
+new_tracker <- function() {
+  tracker <- new.env()
+  tracker$candidate_attempts <- 0 # numbers the algorithm actually tries to place
+  tracker$validity_checks <- 0 #is_valid() to determine whether a number is allowed
+  tracker$backtracks <- 0
+  tracker$recursive_calls <- 0
+  tracker$placements <- 0
+  return(tracker)
+}
+
+# Standard backtracking solver with tracking
+solve_sudoku_tracked <- function(grid, tracker = NULL) {
+  if (is.null(tracker)) {
+    tracker <- new_tracker()
+  }
+  
+  tracker$recursive_calls <- tracker$recursive_calls + 1
+  empty_cells <- which(grid == 0, arr.ind = TRUE)
+  
+  # Check whether puzzle is solved
+  if (nrow(empty_cells) == 0) {
+    return(list(
+      solution = grid,
+      candidate_attempts = tracker$candidate_attempts,
+      validity_checks = tracker$validity_checks,
+      backtracks = tracker$backtracks,
+      recursive_calls = tracker$recursive_calls,
+      placements = tracker$placements
+    ))
+  }
+  
+  # Select the first empty cell
+  row <- empty_cells[1, 1]
+  col <- empty_cells[1, 2]
+  
+  for (num in 1:9) {
+    tracker$validity_checks <- tracker$validity_checks + 1
+    if (is_valid(grid, row, col, num)) {
+      tracker$candidate_attempts <- tracker$candidate_attempts + 1
+      grid[row, col] <- num
+      tracker$placements <- tracker$placements + 1
+      result <- solve_sudoku_tracked(grid, tracker)
+      
+      if (!is.null(result)) {
+        return(result)
+      }
+      
+      tracker$backtracks <- tracker$backtracks + 1
+      grid[row, col] <- 0
+    }
+  }
+  
+  return(NULL)
+}
+
+# Solve using backtracking
+solved_backtrack <- solve_sudoku_tracked(sim$puzzle)
+print(solved_backtrack$solution)
+
+# Print performance metrics
+solved_backtrack[c(
+  "candidate_attempts",
+  "backtracks",
+  "recursive_calls",
+  "placements"
+)]
+```
+
+```{r eval=FALSE}
+# Find valid candidates and count validity checks
+get_candidates <- function(grid, row, col, tracker) {
+  valid_nums <- c()
+  for (num in 1:9) {
+    tracker$validity_checks <- tracker$validity_checks + 1
+    if (is_valid(grid, row, col, num)) {
+      valid_nums <- c(valid_nums, num)
+    }
+  }
+  return(valid_nums)
+}
+
+
+# MRV solver with tracking
+solve_sudoku_smart <- function(grid, tracker = NULL) {
+  if (is.null(tracker)) {
+    tracker <- new_tracker()
+  }
+  
+  tracker$recursive_calls <- tracker$recursive_calls + 1
+  empty_cells <- which(grid == 0, arr.ind = TRUE)
+  
+  if (nrow(empty_cells) == 0) {
+    return(list(
+      solution = grid,
+      candidate_attempts = tracker$candidate_attempts,
+      validity_checks = tracker$validity_checks,
+      backtracks = tracker$backtracks,
+      recursive_calls = tracker$recursive_calls,
+      placements = tracker$placements
+    ))
+  }
+  
+  best_row <- NULL
+  best_col <- NULL
+  best_candidates <- NULL
+  
+  # Find the cell with the fewest candidates
+  for (i in 1:nrow(empty_cells)) {
+    r <- empty_cells[i, 1]
+    c <- empty_cells[i, 2]
+    
+    cands <- get_candidates(grid, r, c, tracker)
+    # Dead end: no valid candidates
+    if (length(cands) == 0) {
+      return(NULL)
+    }
+    
+    if (is.null(best_candidates) ||
+        length(cands) < length(best_candidates)) {
+      
+      best_row <- r
+      best_col <- c
+      best_candidates <- cands
+      if (length(cands) == 1) break
+    }
+  }
+  
+  # Try candidates for the selected cell
+  for (num in best_candidates) {
+    tracker$candidate_attempts <- tracker$candidate_attempts + 1
+    grid[best_row, best_col] <- num
+    tracker$placements <- tracker$placements + 1
+    result <- solve_sudoku_smart(grid, tracker)
+    
+    if (!is.null(result)) {
+      return(result)
+    }
+    
+    # Undo placement after a failed attempt
+    tracker$backtracks <- tracker$backtracks + 1
+    grid[best_row, best_col] <- 0
+  }
+  return(NULL)
+}
+
+smart_run <- solve_sudoku_smart(sim$puzzle)
+is.null(smart_run)
+
+# Compare on the exact same puzzle
+print(smart_run$solution)
+cat("Total blanks:", sum(sim$puzzle == 0), "\n")
+cat("Candidate attempts:", smart_run$candidate_attempts, "\n")
+cat("Validity checks:", smart_run$validity_checks, "\n")
+cat("Backtracks:", smart_run$backtracks, "\n")
+cat("Recursive calls:", smart_run$recursive_calls, "\n")
+cat("Placements:", smart_run$placements, "\n")
+```
+
+```{r eval=FALSE}
+# Correctness Check
+# Check whether the solution is a valid completed Sudoku grid
+check_solution <- function(grid) {
+  
+  # Check dimensions and that all cells are filled
+  if (!all(dim(grid) == c(9, 9)) || any(grid == 0)) {
+    return(FALSE)
+  }
+  
+  # Check rows
+  if (!all(apply(grid, 1, function(x) {
+    identical(sort(as.integer(x)), 1:9)
+  }))) {
+    return(FALSE)
+  }
+  
+  # Check columns
+  if (!all(apply(grid, 2, function(x) {
+    identical(sort(as.integer(x)), 1:9)
+  }))) {
+    return(FALSE)
+  }
+  
+  # Check 3x3 boxes
+  for (r in seq(1, 9, by = 3)) {
+    for (c in seq(1, 9, by = 3)) {
+      block <- grid[r:(r+2), c:(c+2)]
+      
+      if (!identical(sort(as.integer(block)), 1:9)) {
+        return(FALSE)
+      }
+    }
+  }
+  
+  return(TRUE)
+}
+
+check_solution(smart_run$solution)
+```
+
+```{r eval=FALSE}
+# Create Board
+create_initial_board <- function(puzzle) {
+  board <- puzzle
+  
+  for (box_row in seq(1, 9, by = 3)) {
+    for (box_col in seq(1, 9, by = 3)) {
+      
+      rows <- box_row:(box_row + 2)
+      cols <- box_col:(box_col + 2)
+      
+      box <- board[rows, cols]
+      
+      missing_numbers <- setdiff(
+        1:9,
+        box[box != 0]
+      )
+      
+      empty_positions <- which(box == 0)
+      
+      # Explicitly specify sample size to avoid R's sample(5) issue
+      box[empty_positions] <- sample(
+        missing_numbers,
+        size = length(missing_numbers)
+      )
+      
+      board[rows, cols] <- box
+    }
+  }
+  
+  return(board)
+}
+
+```
+
+```{r eval=FALSE}
+# Create Object Fnct
+sudoku_energy <- function(board) {
+  
+  row_errors <- 0
+  col_errors <- 0
+  
+  for (i in 1:9) {
+    
+    # Count duplicate numbers in each row
+    row_counts <- tabulate(board[i, ], nbins = 9)
+    row_errors <- row_errors +
+      (9 - sum(row_counts > 0))
+    
+    # Count duplicate numbers in each column
+    col_counts <- tabulate(board[, i], nbins = 9)
+    col_errors <- col_errors +
+      (9 - sum(col_counts > 0))
+  }
+  
+  row_errors + col_errors
+}
+
+```
+
+```{r eval=FALSE}
+# Create a Neighbor Fnct - This randomly swaps two originally empty cells within the same 3 × 3 box.
+# Identify eligible boxes once per puzzle
+get_eligible_boxes <- function(puzzle) {
+  
+  eligible_boxes <- list()
+  
+  for (box_row in seq(1, 9, by = 3)) {
+    for (box_col in seq(1, 9, by = 3)) {
+      
+      rows <- box_row:(box_row + 2)
+      cols <- box_col:(box_col + 2)
+      
+      empty_positions <- which(
+        puzzle[rows, cols] == 0
+      )
+      
+      if (length(empty_positions) >= 2) {
+        eligible_boxes[[length(eligible_boxes) + 1]] <-
+          list(
+            rows = rows,
+            cols = cols,
+            positions = empty_positions
+          )
+      }
+    }
+  }
+  
+  eligible_boxes
+}
+
+# Generate a neighbor and calculate its energy efficiently
+
+make_neighbor <- function(board, eligible_boxes) {
+  
+  if (length(eligible_boxes) == 0) return(board)
+  
+  chosen <- eligible_boxes[[
+    sample.int(length(eligible_boxes), 1)
+  ]]
+  
+  rows <- chosen$rows
+  cols <- chosen$cols
+  
+  box <- board[rows, cols]
+  
+  positions <- sample(chosen$positions, 2)
+  
+  temp <- box[positions[1]]
+  box[positions[1]] <- box[positions[2]]
+  box[positions[2]] <- temp
+  
+  board[rows, cols] <- box
+  
+  board
+}
+```
+
+```{r eval=FALSE}
+# Build the simulated annealing algorithm
+solve_sudoku_annealing <- function(
+    puzzle,
+    initial_temp = 5,
+    cooling_rate = 0.99,
+    max_iterations = 100000) {
+  
+  board <- create_initial_board(puzzle)
+  
+  # Calculate eligible boxes once
+  eligible_boxes <- get_eligible_boxes(puzzle)
+  
+  current_energy <- sudoku_energy(board)
+  
+  best_board <- board
+  best_energy <- current_energy
+  
+  temperature <- initial_temp
+  
+  iterations <- 0
+  accepted_moves <- 0
+  
+  while (iterations < max_iterations &&
+         best_energy > 0 &&
+         temperature > 0.001) {
+    
+    iterations <- iterations + 1
+    
+    # Generate a neighbor
+    neighbor <- make_neighbor(board, eligible_boxes)
+    new_energy <- sudoku_energy(neighbor)
+    
+    # Accept or reject the proposed move
+    if (new_energy < current_energy ||
+        runif(1) < exp((current_energy - new_energy) / temperature)) {
+      board <- neighbor
+      current_energy <- new_energy
+      accepted_moves <- accepted_moves + 1
+    }
+    
+    # Update the best solution
+    if (current_energy < best_energy) {
+      best_board <- board
+      best_energy <- current_energy
+    }
+    
+    # Cool the temperature
+    temperature <- temperature * cooling_rate
+  }
+  
+  return(list(
+    solution = if (best_energy == 0) best_board else NULL,
+    best_board = best_board,
+    best_energy = best_energy,
+    iterations = iterations,
+    accepted_moves = accepted_moves,
+    solved = best_energy == 0
+  ))
+}
+
+```
+
+```{r eval=FALSE}
+# Run and Record Each Algorithm
+run_solver <- function(solver, puzzle, difficulty, puzzle_id, algorithm) {
+  
+  # Time the actual solver
+  solver_start <- proc.time()[["elapsed"]]
+  result <- solver(puzzle)
+  solver_elapsed <- proc.time()[["elapsed"]] - solver_start
+  
+  # Time solution verification
+  verify_start <- proc.time()[["elapsed"]]
+  
+  solved <- !is.null(result) &&
+    !is.null(result$solution) &&
+    check_solution(result$solution) &&
+    all(result$solution[puzzle != 0] == puzzle[puzzle != 0])
+  
+  verify_elapsed <- proc.time()[["elapsed"]] - verify_start
+  
+  get_metric <- function(name) {
+    if (is.null(result) || is.null(result[[name]])) {
+      return(NA_real_)
+    }
+    result[[name]]
+  }
+  
+  data.frame(
+    difficulty = difficulty,
+    puzzle = puzzle_id,
+    algorithm = algorithm,
+    candidate_attempts = get_metric("candidate_attempts"),
+    validity_checks = get_metric("validity_checks"),
+    backtracks = get_metric("backtracks"),
+    recursive_calls = get_metric("recursive_calls"),
+    iterations = get_metric("iterations"),
+    accepted_moves = get_metric("accepted_moves"),
+    best_energy = get_metric("best_energy"),
+    solved = solved,
+    time_seconds = solver_elapsed,
+    verification_seconds = verify_elapsed
+  )
+}
+```
+
+```{r eval=FALSE}
+# Simulate all Puzzles
+n_simulations <- 1000
+
+solvers <- list(
+  Standard = solve_sudoku_tracked,
+  MRV = solve_sudoku_smart,
+  Annealing = solve_sudoku_annealing
+)
+
+results_list <- vector(
+  "list",
+  n_simulations * length(difficulty_levels) * length(solvers)
+)
+
+puzzle_bank <- list()
+k <- 1
+
+generation_time <- 0
+solver_time <- 0
+total_time <- system.time({
+  loop_start <- Sys.time()
+  
+  for (difficulty in names(difficulty_levels)) {
+    holes <- difficulty_levels[[difficulty]]
+    
+    for (i in 1:n_simulations) {
+      
+      # Time puzzle generation
+      gen_start <- proc.time()[["elapsed"]]
+      sim <- simulate_sudoku(holes)
+      generation_time <- generation_time +
+        (proc.time()[["elapsed"]] - gen_start)
+      
+      puzzle_bank[[paste(difficulty, i, sep = "_")]] <- sim$puzzle
+      
+      # Run all three algorithms on the same puzzle
+      for (algorithm in names(solvers)) {
+        one_result <- run_solver(
+          solver = solvers[[algorithm]],
+          puzzle = sim$puzzle,
+          difficulty = difficulty,
+          puzzle_id = i,
+          algorithm = algorithm
+        )
+        
+        results_list[[k]] <- one_result
+        solver_time <- solver_time + one_result$time_seconds
+        k <- k + 1
+      }
+    }
+    cat("Finished:", difficulty, "\n")
+  }
+  
+  simulation_results <- do.call(rbind, results_list)
+  loop_end <- Sys.time()
+  
+})[["elapsed"]]
+
+
+loop_runtime <- as.numeric(
+  difftime(loop_end, loop_start, units = "secs")
+)
+
+# Timing summaries
+cat("Actual loop runtime:", loop_runtime, "seconds\n")
+cat("Generation time:", generation_time, "seconds\n")
+cat("Solver time:", solver_time, "seconds\n")
+cat("Total experiment runtime:", total_time, "seconds\n")
+
+cat(
+  "Sum of individual solver times:",
+  sum(simulation_results$time_seconds, na.rm = TRUE),
+  "seconds\n"
+)
+
+# Total time by algorithm
+aggregate(
+  time_seconds ~ algorithm,
+  data = simulation_results,
+  FUN = sum
+)
+
+# Success rates
+aggregate(
+  solved ~ difficulty + algorithm,
+  data = simulation_results,
+  FUN = mean
+)
+
+# Average runtime
+aggregate(
+  time_seconds ~ difficulty + algorithm,
+  data = simulation_results,
+  FUN = mean
+)
+
+# Standard and MRV performance
+aggregate(
+  cbind(
+    candidate_attempts,
+    validity_checks,
+    backtracks,
+    recursive_calls
+  ) ~ difficulty + algorithm,
+  data = subset(
+    simulation_results,
+    algorithm != "Annealing"
+  ),
+  FUN = mean,
+  na.rm = TRUE
+)
+
+# Simulated Annealing performance
+aggregate(
+  cbind(
+    iterations,
+    accepted_moves,
+    best_energy
+  ) ~ difficulty,
+  data = subset(
+    simulation_results,
+    algorithm == "Annealing"
+  ),
+  FUN = mean,
+  na.rm = TRUE
+)
+
+# Standard deviation of runtime
+aggregate(
+  time_seconds ~ difficulty + algorithm,
+  data = simulation_results,
+  FUN = sd
+)
+
+aggregate(
+  cbind(time_seconds, verification_seconds) ~ algorithm,
+  data = simulation_results,
+  FUN = sum
+)
+
+```
+
+```{r eval=FALSE}
+# Check column names and data types
+names(simulation_results)
+str(simulation_results)
+
+# Check average solver runtime
+aggregate(
+  time_seconds ~ difficulty + algorithm,
+  data = simulation_results,
+  FUN = mean
+)
+
+# Check total recorded solver time
+sum(simulation_results$time_seconds, na.rm = TRUE)
+
+```
+
+## 
+
+```{r eval=FALSE}
+### Results
+
+# Summary Table
+# Make difficulty an ordered factor
+simulation_results$difficulty <- factor(
+  simulation_results$difficulty,
+  levels = c("05", "10", "15", "20", "25", "30")
+)
+
+# Overall performance summary
+performance_summary <- simulation_results %>%
+  group_by(difficulty, algorithm) %>%
+  summarise(
+    success_rate = mean(solved) * 100,
+    avg_runtime = mean(time_seconds),
+    sd_runtime = sd(time_seconds),
+    .groups = "drop"
+  )
+performance_summary
+```
+
+```{r eval=FALSE}
+performance_table <- performance_summary %>%
+  gt() %>%
+  tab_header(
+    title = "Sudoku Solver Performance Summary",
+    subtitle = "Success rate and runtime across difficulty levels"
+  ) %>%
+  cols_label(
+    difficulty = "Empty Cells",
+    algorithm = "Algorithm",
+    success_rate = "Success Rate (%)",
+    avg_runtime = "Average Runtime (sec)",
+    sd_runtime = "Runtime SD (sec)"
+  ) %>%
+  fmt_number(
+    columns = success_rate,
+    decimals = 1
+  ) %>%
+  fmt_number(
+    columns = c(avg_runtime, sd_runtime),
+    decimals = 5
+  ) %>%
+  cols_align(
+    align = "center",
+    columns = everything()
+  )
+
+performance_table
+```
+
+```{r eval=FALSE}
+# Computational Effect
+effort_summary <- simulation_results %>%
+  group_by(difficulty, algorithm) %>%
+  summarise(
+    avg_candidates = mean(candidate_attempts, na.rm = TRUE),
+    avg_checks = mean(validity_checks, na.rm = TRUE),
+    avg_backtracks = mean(backtracks, na.rm = TRUE),
+    avg_recursive_calls = mean(recursive_calls, na.rm = TRUE),
+    avg_iterations = mean(iterations, na.rm = TRUE),
+    avg_accepted_moves = mean(accepted_moves, na.rm = TRUE),
+    avg_best_energy = mean(best_energy, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+effort_summary
+```
+
+```{r eval=FALSE}
+effort_backtracking_table <- effort_summary %>%
+  filter(algorithm != "Annealing") %>%
+  select(
+    difficulty,
+    algorithm,
+    avg_candidates,
+    avg_checks,
+    avg_backtracks,
+    avg_recursive_calls
+  ) %>%
+  gt() %>%
+  tab_header(
+    title = "Computational Effort: Standard vs. MRV",
+    subtitle = "Average computational effort across difficulty levels"
+  ) %>%
+  cols_label(
+    difficulty = "Empty Cells",
+    algorithm = "Algorithm",
+    avg_candidates = "Candidate Attempts",
+    avg_checks = "Validity Checks",
+    avg_backtracks = "Backtracks",
+    avg_recursive_calls = "Recursive Calls"
+  ) %>%
+  fmt_number(
+    columns = where(is.numeric),
+    decimals = 2
+  ) %>%
+  cols_align(
+    align = "center",
+    columns = everything()
+  )
+
+effort_backtracking_table
+```
+
+```{r eval=FALSE}
+effort_annealing_table <- effort_summary %>%
+  filter(algorithm == "Annealing") %>%
+  select(
+    difficulty,
+    avg_iterations,
+    avg_accepted_moves,
+    avg_best_energy
+  ) %>%
+  gt() %>%
+  tab_header(
+    title = "Computational Effort: Simulated Annealing",
+    subtitle = "Average iterations, accepted moves, and energy"
+  ) %>%
+  cols_label(
+    difficulty = "Empty Cells",
+    avg_iterations = "Average Iterations",
+    avg_accepted_moves = "Accepted Moves",
+    avg_best_energy = "Best Energy"
+  ) %>%
+  fmt_number(
+    columns = where(is.numeric),
+    decimals = 2
+  ) %>%
+  cols_align(
+    align = "center",
+    columns = everything()
+  )
+
+effort_annealing_table
+```
+
+```{r eval=FALSE}
+# How does the success rate compare across difficulty levels?
+# Success Rate by Difficulty
+ggplot(performance_summary,
+       aes(x = difficulty,
+           y = success_rate,
+           color = algorithm,
+           group = algorithm)) +
+  
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  
+  scale_y_continuous(
+    limits = c(0, 100),
+    breaks = seq(0, 100, 20)
+  ) +
+  
+  labs(
+    title = "Sudoku Solver Success Rate by Difficulty",
+    x = "Number of Empty Cells",
+    y = "Success Rate (%)",
+    color = "Algorithm"
+  ) +
+  
+  theme_minimal(base_size = 12)
+```
+
+```{r eval=FALSE}
+# How long does each algorithm take to solve a puzzle?
+# Average Runtime by Difficulty
+ggplot(performance_summary,
+       aes(x = difficulty,
+           y = avg_runtime,
+           color = algorithm,
+           group = algorithm)) +
+  
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  
+  scale_y_log10() +
+  
+  labs(
+    title = "Average Runtime by Sudoku Difficulty",
+    x = "Number of Empty Cells",
+    y = "Average Runtime (Seconds, Log Scale)",
+    color = "Algorithm"
+  ) +
+  
+  theme_minimal(base_size = 12)
+```
+
+```{r eval=FALSE}
+# How do validity checks and backtracking compare between Standard Backtracking and MRV?
+# Average Validity Checks
+ggplot(effort_summary,
+       aes(x = difficulty,
+           y = avg_checks,
+           color = algorithm,
+           group = algorithm)) +
+  
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  
+  labs(
+    title = "Average Validity Checks by Difficulty",
+    x = "Number of Empty Cells",
+    y = "Average Validity Checks",
+    color = "Algorithm"
+  ) +
+  
+  theme_minimal(base_size = 12)
+```
+
+```{r eval=FALSE}
+# Average Backtracks
+ggplot(effort_summary,
+       aes(x = difficulty,
+           y = avg_backtracks,
+           color = algorithm,
+           group = algorithm)) +
+  
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  
+  labs(
+    title = "Average Backtracks by Difficulty",
+    x = "Number of Empty Cells",
+    y = "Average Backtracks",
+    color = "Algorithm"
+  ) +
+  
+  theme_minimal(base_size = 12)
+```
+
+```{r eval=FALSE}
+# How do Simulated Annealing's average iteration attempt and energy change across difficulty levels?
+# Simulated Annealing
+annealing_summary <- simulation_results %>%
+  filter(algorithm == "Annealing") %>%
+  group_by(difficulty) %>%
+  summarise(
+    success_rate = mean(solved) * 100,
+    avg_iterations = mean(iterations, na.rm = TRUE),
+    avg_accepted_moves = mean(accepted_moves, na.rm = TRUE),
+    avg_best_energy = mean(best_energy, na.rm = TRUE),
+    .groups = "drop"
+  )
+```
+
+```{r eval=FALSE}
+# Average Iterations
+ggplot(annealing_summary,
+       aes(x = difficulty, y = avg_iterations,
+           group = 1)) +
+  
+  geom_line(color = "steelblue", linewidth = 1) +
+  geom_point(color = "steelblue", size = 3) +
+  
+  labs(
+    title = "Simulated Annealing: Average Iterations",
+    x = "Number of Empty Cells",
+    y = "Average Iterations"
+  ) +
+  
+  theme_minimal(base_size = 12)
+```
+
+```{r eval=FALSE}
+# Average Best Energy
+ggplot(annealing_summary,
+       aes(x = difficulty, y = avg_best_energy,
+           group = 1)) +
+  
+  geom_line(color = "firebrick", linewidth = 1) +
+  geom_point(color = "firebrick", size = 3) +
+  
+  labs(
+    title = "Simulated Annealing: Average Best Energy",
+    x = "Number of Empty Cells",
+    y = "Average Best Energy"
+  ) +
+  
+  theme_minimal(base_size = 12)
+```
+
+# References
